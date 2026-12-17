@@ -6,7 +6,7 @@ import bookings from "./bookings.js";
 import payments from "./payments.js";
 
 const app = express();
-app.use(express.urlencoded({ extended: false }), express.json()); // gateway posts come before CORS
+app.use(express.urlencoded({ extended: false }), express.json({ verify: (req, res, buf) => { if (req.originalUrl.startsWith("/api/payments/webhook")) req.rawBody = buf; } })); // gateway posts come before CORS
 app.use("/api", (req, res, next) => (req.path.startsWith("/payments/") && !req.path.startsWith("/payments/init")
   ? next() : cors({ origin: process.env.CLIENT_URL })(req, res, next)));
 app.use("/api", packages, bookings, payments);
