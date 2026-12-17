@@ -39,6 +39,10 @@ app.patch("/api/admin/users/:id", auth("admin"), async (req, res) => {
   await col("user").updateOne({ _id: oid(req.params.id) }, { $set: set });
   res.json(set);
 });
+app.get("/api/manager/business", auth("manager"), (req, res) => {
+  const { businessName, businessDescription, phone, address, businessImage } = req.user;
+  res.json({ businessName, businessDescription, phone, address, businessImage });
+});
 app.patch("/api/manager/business", auth("manager"), async (req, res) => {
   const set = {};
   for (const k of ["businessName", "businessDescription", "phone", "address", "businessImage"]) set[k] = text(req.body[k], k);
