@@ -10,9 +10,12 @@ const clean = (b) => {
   return {
     name: text(b.name, "Name"), description: text(b.description, "Description"),
     category: text(b.category, "Category"), image: text(b.image, "Image"),
+    images: Array.isArray(b.images) ? b.images.map((x) => String(x).trim()).filter(Boolean).slice(0, 5) : [],
     price, minGuests, info: String(b.info || ""), available: b.available !== false,
-    menu: b.menu.map((m) => ({ name: text(m?.name, "Item name"), description: text(m?.description, "Item description"),
-      category: text(m?.category, "Food category"), image: String(m?.image || "") })),
+    menu: b.menu.map((m) => ({
+      name: text(m?.name, "Item name"), description: text(m?.description, "Item description"),
+      category: text(m?.category, "Food category"), image: String(m?.image || "")
+    })),
   };
 };
 
