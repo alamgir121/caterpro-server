@@ -15,15 +15,17 @@ app.get("/api/stats", auth(), async (req, res) => {
   const { role, id } = req.user;
   const match = role === "admin" ? {} : role === "manager" ? { managerId: id } : { customerId: id };
   const paid = { $match: { paymentStatus: "Paid" } }, sum = { $sum: "$total" };
-  const [stats] = await col("bookings").aggregate([{ $match: match }, { $facet: {
-    total: [{ $count: "n" }],
-    statuses: [{ $group: { _id: "$status", n: { $sum: 1 } } }],
-    revenue: [paid, { $group: { _id: null, amount: sum, n: { $sum: 1 } } }],
-    monthly: [paid, { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$eventDate" } }, amount: sum } }, { $sort: { _id: 1 } }],
-    popular: [{ $group: { _id: "$package._id", name: { $first: "$package.name" }, n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 5 }],
-    awaiting: [{ $match: { status: "Completed", paymentStatus: { $nin: ["Paid", "Refunded"] } } }],
-    ...(role === "admin" && { byManager: [{ $group: { _id: "$managerId", n: { $sum: 1 } } }] }),
-  } }]).toArray();
+  const [stats] = await col("bookings").aggregate([{ $match: match }, {
+    $facet: {
+      total: [{ $count: "n" }],
+      statuses: [{ $group: { _id: "$status", n: { $sum: 1 } } }],
+      revenue: [paid, { $group: { _id: null, amount: sum, n: { $sum: 1 } } }],
+      monthly: [paid, { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$eventDate" } }, amount: sum } }, { $sort: { _id: 1 } }],
+      popular: [{ $group: { _id: "$package._id", name: { $first: "$package.name" }, n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 5 }],
+      awaiting: [{ $match: { status: "Completed", paymentStatus: { $nin: ["Paid", "Refunded"] } } }],
+      ...(role === "admin" && { byManager: [{ $group: { _id: "$managerId", n: { $sum: 1 } } }] }),
+    }
+  }]).toArray();
   if (role === "admin") stats.counts = await col("user").aggregate([{ $group: { _id: "$role", n: { $sum: 1 } } }]).toArray();
   if (role !== "customer") stats.packages = await col("packages").countDocuments({ ...match, deleted: { $ne: true } });
   res.json(stats);
@@ -57,7 +59,8 @@ app.post("/api/assistant", async (req, res) => {
   const system = `You are CaterPro Assistant. Recommend only from this JSON; never invent prices or availability: ${JSON.stringify(data)}. Total = price x guests. Booking: request, manager accepts, event, then full payment after completion. Reply in the user's language.`;
   const out = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL}:generateContent`, {
     method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: message }] }] }) });
+    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: message }] }] })
+  });
   if (!out.ok) fail(502, "Assistant is busy, please try again");
   const reply = (await out.json()).candidates?.[0]?.content?.parts?.map((p) => p.text).join("");
   res.json({ reply: reply || "Sorry, I could not answer that." });
@@ -66,6 +69,16 @@ app.post("/api/assistant", async (req, res) => {
 app.get("/api/reviews", async (req, res) =>
   res.json(await col("bookings").find({ review: { $ne: null } }, { projection: { customerName: 1, review: 1 } })
     .sort({ createdAt: -1 }).limit(6).toArray()));
+
+    
+app.get("/api/wishlist", auth("customer"), async (req, res) =>
+  res.json(await col("packages").find({ _id: { $in: (req.user.wishlist || []).map(oid) }, available: true, deleted: { $ne: true } }).toArray()));
+app.post("/api/wishlist/:id", auth("customer"), async (req, res) => {
+  const id = String(oid(req.params.id)), saved = (req.user.wishlist || []).includes(id);
+  await col("user").updateOne({ _id: oid(req.user.id) }, saved ? { $pull: { wishlist: id } } : { $addToSet: { wishlist: id } });
+  res.json({ saved: !saved });
+});
+
 
 app.get("/", (req, res) => res.send("CaterPro API running"));
 app.use((req, res) => res.status(404).json({ message: "Route not found" }));
