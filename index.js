@@ -21,7 +21,7 @@ app.get("/api/stats", auth(), async (req, res) => {
     revenue: [paid, { $group: { _id: null, amount: sum, n: { $sum: 1 } } }],
     monthly: [paid, { $group: { _id: { $dateToString: { format: "%Y-%m", date: "$eventDate" } }, amount: sum } }, { $sort: { _id: 1 } }],
     popular: [{ $group: { _id: "$package._id", name: { $first: "$package.name" }, n: { $sum: 1 } } }, { $sort: { n: -1 } }, { $limit: 5 }],
-    awaiting: [{ $match: { status: "Completed", paymentStatus: { $ne: "Paid" } } }],
+    awaiting: [{ $match: { status: "Completed", paymentStatus: { $nin: ["Paid", "Refunded"] } } }],
     ...(role === "admin" && { byManager: [{ $group: { _id: "$managerId", n: { $sum: 1 } } }] }),
   } }]).toArray();
   if (role === "admin") stats.counts = await col("user").aggregate([{ $group: { _id: "$role", n: { $sum: 1 } } }]).toArray();
