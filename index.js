@@ -63,6 +63,10 @@ app.post("/api/assistant", async (req, res) => {
   res.json({ reply: reply || "Sorry, I could not answer that." });
 });
 
+app.get("/api/reviews", async (req, res) =>
+  res.json(await col("bookings").find({ review: { $ne: null } }, { projection: { customerName: 1, review: 1 } })
+    .sort({ createdAt: -1 }).limit(6).toArray()));
+
 app.get("/", (req, res) => res.send("CaterPro API running"));
 app.use((req, res) => res.status(404).json({ message: "Route not found" }));
 app.use((err, req, res, next) => {
