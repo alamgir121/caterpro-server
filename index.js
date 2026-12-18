@@ -86,5 +86,15 @@ app.use((err, req, res, next) => {
   if (!err.status) console.error(err);
   res.status(err.status || 500).json({ message: err.status ? err.message : "Something went wrong" });
 });
-if (!process.env.VERCEL) app.listen(process.env.PORT || 5000);
+if (!process.env.VERCEL) {
+  const port = process.env.PORT || 5000;
+  const server = app.listen(port, () => console.log(`CaterPro API running on port ${port}`));
+  server.on("error", (err) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(`Port ${port} is already in use. Free it first:\n  Get-NetTCPConnection -LocalPort ${port} -State Listen | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force }`);
+      process.exit(1);
+    }
+    throw err;
+  });
+}
 export default app;

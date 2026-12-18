@@ -15,7 +15,7 @@ export const auth = (...roles) => async (req, res, next) => {
     const token = req.headers.authorization?.split(" ")[1];
     ({ payload } = await jwtVerify(token, jwks, { issuer: process.env.CLIENT_URL, audience: process.env.CLIENT_URL }));
   } catch { return res.status(401).json({ message: "Unauthorized" }); }
-  // role is read from DB so demotion/deactivation works immediately
+  
   const user = await col("user").findOne({ _id: oid(payload.sub) });
   if (!user || user.active === false) return res.status(403).json({ message: "Account unavailable" });
   if (roles.length && !roles.includes(user.role)) return res.status(403).json({ message: "Forbidden" });
