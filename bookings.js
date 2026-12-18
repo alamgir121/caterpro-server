@@ -25,7 +25,7 @@ r.get("/bookings/:id", auth(), async (req, res) => {
   res.json(b);
 });
 
-const flow = { // next status: [allowed current status, role]
+const flow = { 
   Cancelled: ["Pending", "customer"], Confirmed: ["Pending", "manager"], Rejected: ["Pending", "manager"],
   Preparation: ["Confirmed", "manager"], "In Progress": ["Preparation", "manager"], Completed: ["In Progress", "manager"],
 };
