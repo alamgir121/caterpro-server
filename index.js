@@ -52,17 +52,60 @@ app.patch("/api/manager/business", auth("manager"), async (req, res) => {
   res.json(set);
 });
 
-app.post("/api/assistant", async (req, res) => {
-  const message = text(req.body.message, "Message").slice(0, 1000);
+const FAST_MODEL = "gemini-flash-lite-latest";
+const FALLBACK_MODEL = "gemini-3.1-flash-lite";
+let assistantPackages = { at: 0, data: null };
+async function availablePackages() {
+  if (assistantPackages.data && Date.now() - assistantPackages.at < 5 * 60_000) return assistantPackages.data;
   const data = await col("packages").find({ available: true, deleted: { $ne: true } },
     { projection: { name: 1, category: 1, price: 1, minGuests: 1, "menu.name": 1 } }).limit(50).toArray();
-  const system = `You are CaterPro Assistant. Recommend only from this JSON; never invent prices or availability: ${JSON.stringify(data)}. Total = price x guests. Booking: request, manager accepts, event, then full payment after completion. Reply in the user's language.`;
-  const out = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${process.env.GEMINI_MODEL}:generateContent`, {
+  assistantPackages = { at: Date.now(), data };
+  return data;
+}
+
+let assistantModelDownUntil = 0;
+app.post("/api/assistant", async (req, res) => {
+  const message = text(req.body.message, "Message").slice(0, 1000);
+  const data = await availablePackages();
+  const system = `You are CaterPro Assistant. Recommend only from this JSON; never invent prices or availability: ${JSON.stringify(data)}. Prices are in BDT. Total = price x guests. Booking: request, manager accepts, event, then full payment after completion. Reply in the user's language. Keep answers concise and helpful.`;
+  const contents = [{ role: "user", parts: [{ text: message }] }];
+  // Thinking models are far too slow for a live chat widget; this config disables thinking for lite models.
+  const generationConfig = { temperature: 0.4, maxOutputTokens: 1024, thinkingConfig: { thinkingBudget: 0 } };
+  const primaryModel = (process.env.GEMINI_MODEL || FAST_MODEL).trim();
+  const fallbackModel = (process.env.GEMINI_FALLBACK_MODEL || FALLBACK_MODEL).trim();
+  const primaryTimeoutMs = Number(process.env.GEMINI_PRIMARY_TIMEOUT_MS) || 3_500;
+  const fallbackTimeoutMs = Number(process.env.GEMINI_TIMEOUT_MS) || 5_000;
+  const call = (model, body, timeoutMs) => fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GEMINI_API_KEY },
-    body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: "user", parts: [{ text: message }] }] })
+    body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs)
   });
-  if (!out.ok) fail(502, "Assistant is busy, please try again");
-  const reply = (await out.json()).candidates?.[0]?.content?.parts?.map((p) => p.text).join("");
+  const baseBody = { systemInstruction: { parts: [{ text: system }] }, contents };
+  const models = [...new Set([primaryModel, fallbackModel].filter(Boolean))];
+  if (assistantModelDownUntil > Date.now() && models.length > 1) models.reverse();
+  let out = null, timedOut = false;
+  for (const model of models) {
+    const isPrimary = model === primaryModel && model !== fallbackModel;
+    const timeoutMs = isPrimary ? primaryTimeoutMs : fallbackTimeoutMs;
+    try {
+      out = await call(model, { ...baseBody, generationConfig }, timeoutMs);
+      // Some models reject thinkingBudget/generation config; retry without it once.
+      if (out.status === 400) out = await call(model, baseBody, timeoutMs);
+      if (out.ok) {
+        if (isPrimary) assistantModelDownUntil = 0;
+        break;
+      }
+      if (isPrimary) assistantModelDownUntil = Date.now() + 5 * 60_000;
+    } catch (err) {
+      if (err.name !== "TimeoutError" && err.name !== "AbortError") throw err;
+      timedOut = true; out = null;
+      if (isPrimary) assistantModelDownUntil = Date.now() + 5 * 60_000;
+    }
+  }
+  if (!out?.ok) {
+    if (timedOut) fail(504, "Assistant took too long, please try again");
+    fail(502, "Assistant is busy, please try again");
+  }
+  const reply = (await out.json()).candidates?.[0]?.content?.parts?.map((p) => p.text).filter(Boolean).join("");
   res.json({ reply: reply || "Sorry, I could not answer that." });
 });
 
